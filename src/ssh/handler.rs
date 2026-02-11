@@ -38,7 +38,13 @@ impl SshAuthService {
         &self,
         request: SshAuthRequest<'_>,
     ) -> AppResult<AuthenticatedTunnel> {
-        let (subdomain, token) = parse_username(request.username)?;
+        let (subdomain, token) = match parse_username(request.username) {
+            Ok(value) => value,
+            Err(error) => {
+                self.state.metrics.inc_ssh_auth_failure("invalid_username");
+                return Err(error);
+            }
+        };
         let normalized_fingerprint = normalize_fingerprint(request.fingerprint);
 
         match self
@@ -47,16 +53,32 @@ impl SshAuthService {
             .check(subdomain, request.client_ip)
             .await
         {
-            RateLimitResult::Allowed => {}
+            RateLimitResult::Allowed => {
+                self.state.metrics.inc_ratelimit_allowed(subdomain);
+            }
             RateLimitResult::Limited { retry_after_ms } => {
+                self.state.metrics.inc_ratelimit_rejected(subdomain);
+                self.state.metrics.inc_ssh_auth_failure("rate_limited");
                 return Err(AppError::RateLimited { retry_after_ms });
             }
             RateLimitResult::Blocked { .. } => {
+                self.state.metrics.inc_ratelimit_rejected(subdomain);
+                self.state.metrics.inc_ssh_auth_failure("ip_blocked");
                 return Err(AppError::IpBlocked);
             }
         }
 
-        let tunnel = self.resolve_active_tunnel(subdomain).await?;
+        let tunnel = self
+            .resolve_active_tunnel(subdomain)
+            .await
+            .map_err(|error| {
+                if matches!(error, AppError::Unauthorized) {
+                    self.state
+                        .metrics
+                        .inc_ssh_auth_failure("tunnel_not_found_or_inactive");
+                }
+                error
+            })?;
 
         if tunnel.secret_token != token {
             tracing::warn!(
@@ -65,6 +87,7 @@ impl SshAuthService {
                 client_ip = request.client_ip,
                 "ssh auth failed: token mismatch"
             );
+            self.state.metrics.inc_ssh_auth_failure("token_mismatch");
             return Err(AppError::Unauthorized);
         }
 
@@ -83,6 +106,9 @@ impl SshAuthService {
                 client_ip = request.client_ip,
                 "ssh auth failed: unauthorized fingerprint"
             );
+            self.state
+                .metrics
+                .inc_ssh_auth_failure("unauthorized_fingerprint");
             return Err(AppError::Unauthorized);
         }
 

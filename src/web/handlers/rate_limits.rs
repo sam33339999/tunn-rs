@@ -16,11 +16,18 @@ pub async fn enforce_subdomain_rate_limit(
     let client_ip = extract_client_ip(headers);
 
     match state.rate_limiter.check(subdomain, &client_ip).await {
-        RateLimitResult::Allowed => Ok(()),
+        RateLimitResult::Allowed => {
+            state.metrics.inc_ratelimit_allowed(subdomain);
+            Ok(())
+        }
         RateLimitResult::Limited { retry_after_ms } => {
+            state.metrics.inc_ratelimit_rejected(subdomain);
             Err(AppError::RateLimited { retry_after_ms })
         }
-        RateLimitResult::Blocked { .. } => Err(AppError::IpBlocked),
+        RateLimitResult::Blocked { .. } => {
+            state.metrics.inc_ratelimit_rejected(subdomain);
+            Err(AppError::IpBlocked)
+        }
     }
 }
 

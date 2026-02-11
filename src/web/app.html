@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>tunn-rs Console</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <div class="bg-layer"></div>
+    <main class="shell">
+      <header class="hero card">
+        <div>
+          <p class="eyebrow">Phase 3 Console</p>
+          <h1>tunn-rs Web Control Plane</h1>
+          <p class="sub">
+            Login/Register, manage tunnel settings, build your own public-key library,
+            and attach selected keys at tunnel creation time.
+          </p>
+        </div>
+        <div class="hero-side">
+          <label for="baseUrl">Base URL</label>
+          <input id="baseUrl" />
+          <div class="hero-actions">
+            <button id="logoutBtn" class="ghost">Logout</button>
+          </div>
+          <div class="token-box">
+            <span>JWT</span>
+            <code id="tokenPreview">(not logged in)</code>
+          </div>
+        </div>
+      </header>
+
+      <section class="grid two-up">
+        <article class="card">
+          <h2>Auth</h2>
+          <div class="row">
+            <label>Email</label>
+            <input id="authEmail" placeholder="dev@example.com" />
+          </div>
+          <div class="row">
+            <label>Username (register)</label>
+            <input id="authUsername" placeholder="dev-user" />
+          </div>
+          <div class="row">
+            <label>Password</label>
+            <input id="authPassword" type="password" placeholder="password12345" />
+          </div>
+          <div class="row-inline">
+            <button id="registerBtn">Register</button>
+            <button id="loginBtn">Login</button>
+          </div>
+          <pre id="authResult" class="output"></pre>
+        </article>
+
+        <article class="card">
+          <h2>My Pub Key Library</h2>
+          <p class="hint">Stored in this browser. You can reuse these keys when creating or updating tunnels.</p>
+          <div class="row">
+            <label>Key Label</label>
+            <input id="libraryKeyName" placeholder="macbook-main" />
+          </div>
+          <div class="row">
+            <label>SSH Public Key</label>
+            <textarea id="libraryKeyValue" class="mono" placeholder="ssh-ed25519 AAAA... comment"></textarea>
+          </div>
+          <div class="row-inline">
+            <button id="saveLibraryKeyBtn">Save Key</button>
+            <button id="clearLibraryEditorBtn" class="ghost">Clear</button>
+          </div>
+          <div id="libraryList" class="key-list"></div>
+          <pre id="libraryResult" class="output"></pre>
+        </article>
+      </section>
+
+      <section class="grid two-up">
+        <article class="card">
+          <h2>Create Tunnel</h2>
+          <div class="row">
+            <label>Subdomain (optional)</label>
+            <input id="newSubdomain" placeholder="my-demo" />
+          </div>
+          <div class="row-2">
+            <div>
+              <label>Rate Limit RPS</label>
+              <input id="newRateRps" type="number" min="1" placeholder="10" />
+            </div>
+            <div>
+              <label>Rate Limit Burst</label>
+              <input id="newRateBurst" type="number" min="1" placeholder="20" />
+            </div>
+          </div>
+          <div class="row-2">
+            <div>
+              <label>Idle Timeout Secs</label>
+              <input id="newIdleTimeout" type="number" min="60" placeholder="7200" />
+            </div>
+            <div>
+              <label>Max Lifetime Secs</label>
+              <input id="newMaxLifetime" type="number" min="300" placeholder="86400" />
+            </div>
+          </div>
+          <div class="row">
+            <label>Attach Pub Keys on Create</label>
+            <div id="createKeySelection" class="selector-box"></div>
+          </div>
+          <div class="row-inline">
+            <button id="createTunnelBtn">Create Tunnel</button>
+            <button id="downloadCredentialBtn" class="ghost">Download Credential</button>
+          </div>
+          <pre id="createResult" class="output"></pre>
+        </article>
+
+        <article class="card">
+          <div class="row-inline spread">
+            <h2>Your Tunnels</h2>
+            <button id="refreshTunnelsBtn" class="ghost">Refresh</button>
+          </div>
+          <div id="tunnelList" class="tunnel-list"></div>
+          <pre id="listResult" class="output"></pre>
+        </article>
+      </section>
+
+      <section class="grid two-up">
+        <article class="card">
+          <h2>Tunnel Detail + Settings</h2>
+          <div class="row">
+            <label>Selected Subdomain</label>
+            <input id="selectedSubdomain" placeholder="select from list or type manually" />
+          </div>
+          <div class="row-inline">
+            <button id="loadDetailBtn">Load Detail</button>
+            <button id="rotateTokenBtn" class="ghost">Rotate Token</button>
+          </div>
+
+          <div class="row-2">
+            <div>
+              <label>Rate Limit RPS</label>
+              <input id="detailRateRps" type="number" min="1" />
+            </div>
+            <div>
+              <label>Rate Limit Burst</label>
+              <input id="detailRateBurst" type="number" min="1" />
+            </div>
+          </div>
+          <div class="row-2">
+            <div>
+              <label>Idle Timeout Secs</label>
+              <input id="detailIdleTimeout" type="number" min="60" />
+            </div>
+            <div>
+              <label>Max Lifetime Secs</label>
+              <input id="detailMaxLifetime" type="number" min="300" />
+            </div>
+          </div>
+          <div class="row-inline">
+            <button id="updateSettingsBtn">Save Settings</button>
+            <button id="deleteTunnelBtn" class="danger ghost">Delete Tunnel</button>
+          </div>
+
+          <hr />
+
+          <h3>Tunnel Keys</h3>
+          <div class="row-2">
+            <div>
+              <label>From My Library</label>
+              <select id="detailLibraryKeySelect"></select>
+            </div>
+            <div>
+              <label>New Key Label</label>
+              <input id="detailKeyName" placeholder="laptop" />
+            </div>
+          </div>
+          <div class="row">
+            <label>Or Paste SSH Public Key</label>
+            <textarea id="detailKeyPub" class="mono" placeholder="leave empty to use selected key from library"></textarea>
+          </div>
+          <div class="row-inline">
+            <button id="addKeyToTunnelBtn">Add Key To Tunnel</button>
+          </div>
+          <div id="detailKeysList" class="key-list"></div>
+
+          <pre id="detailResult" class="output"></pre>
+        </article>
+
+        <article class="card">
+          <div class="row-inline spread">
+            <h2>Tunnel Stats</h2>
+            <div class="row-inline">
+              <button id="refreshStatsBtn" class="ghost">Refresh</button>
+              <button id="toggleAutoStatsBtn" class="ghost">Auto: Off</button>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div>
+              <label>History From</label>
+              <input id="historyFromDate" type="date" />
+            </div>
+            <div>
+              <label>History To</label>
+              <input id="historyToDate" type="date" />
+            </div>
+          </div>
+          <div class="row-inline">
+            <button id="loadHistoryBtn" class="ghost">Load History</button>
+          </div>
+
+          <canvas id="statsChart" width="920" height="300"></canvas>
+          <div class="legend">
+            <span><i class="dot rps"></i>Req/s</span>
+            <span><i class="dot conn"></i>Active Conns</span>
+            <span><i class="dot bytes"></i>Bytes/s (in+out)</span>
+          </div>
+          <pre id="historyResult" class="output"></pre>
+          <pre id="statsResult" class="output"></pre>
+        </article>
+      </section>
+    </main>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

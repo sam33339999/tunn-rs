@@ -1,0 +1,15 @@
+meta {
+  name: Tunnel Stats History
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/tunnels/{{tunnelSubdomain}}/stats/history?from={{historyFrom}}&to={{historyTo}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{token}}
+}

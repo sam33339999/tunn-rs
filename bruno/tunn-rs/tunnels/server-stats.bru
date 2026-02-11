@@ -1,7 +1,7 @@
 meta {
   name: Server Stats
   type: http
-  seq: 7
+  seq: 8
 }
 
 get {
@@ -12,4 +12,24 @@ get {
 
 headers {
   Authorization: Bearer {{token}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  const data = typeof body === "string" ? JSON.parse(body) : body;
+
+  if (data && data.server) {
+    bru.setEnvVar("cacheEntries", String(data.server.cache_entries ?? ""));
+    bru.setEnvVar("cacheHits", String(data.server.cache_hits ?? ""));
+    bru.setEnvVar("cacheMisses", String(data.server.cache_misses ?? ""));
+    bru.setEnvVar("tunnelCacheEntries", String(data.server.tunnel_cache_entries ?? ""));
+    bru.setEnvVar("tunnelCacheHits", String(data.server.tunnel_cache_hits ?? ""));
+    bru.setEnvVar("tunnelCacheMisses", String(data.server.tunnel_cache_misses ?? ""));
+    bru.setEnvVar("fingerprintCacheEntries", String(data.server.fingerprint_cache_entries ?? ""));
+    bru.setEnvVar("fingerprintCacheHits", String(data.server.fingerprint_cache_hits ?? ""));
+    bru.setEnvVar("fingerprintCacheMisses", String(data.server.fingerprint_cache_misses ?? ""));
+    bru.setEnvVar("rateOverrideCacheEntries", String(data.server.rate_override_cache_entries ?? ""));
+    bru.setEnvVar("rateOverrideCacheHits", String(data.server.rate_override_cache_hits ?? ""));
+    bru.setEnvVar("rateOverrideCacheMisses", String(data.server.rate_override_cache_misses ?? ""));
+  }
 }

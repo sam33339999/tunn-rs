@@ -209,6 +209,18 @@ impl server::Handler for TunnSshHandler {
         Ok(())
     }
 
+    async fn channel_open_session(
+        &mut self,
+        _channel: russh::Channel<russh::server::Msg>,
+        _session: &mut server::Session,
+    ) -> Result<bool, Self::Error> {
+        // Some OpenSSH client profiles still try to open a session channel
+        // even when using `-N -R`. Accepting it avoids immediate disconnects
+        // with "administratively prohibited" while tunnel forwarding stays
+        // controlled by tcpip_forward auth + policy.
+        Ok(true)
+    }
+
     async fn tcpip_forward(
         &mut self,
         address: &str,

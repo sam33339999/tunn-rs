@@ -49,11 +49,15 @@ async fn proxy_tunnel_request_impl(
 
     let client_ip = extract_client_ip(request.headers());
     match state.rate_limiter.check(&subdomain, &client_ip).await {
-        RateLimitResult::Allowed => {}
+        RateLimitResult::Allowed => {
+            state.metrics.inc_ratelimit_allowed(&subdomain);
+        }
         RateLimitResult::Limited { retry_after_ms } => {
+            state.metrics.inc_ratelimit_rejected(&subdomain);
             return Err(AppError::RateLimited { retry_after_ms });
         }
         RateLimitResult::Blocked { .. } => {
+            state.metrics.inc_ratelimit_rejected(&subdomain);
             return Err(AppError::IpBlocked);
         }
     }

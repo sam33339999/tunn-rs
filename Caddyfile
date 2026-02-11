@@ -1,19 +1,12 @@
+# NOTE:
+# docker-compose uses `scripts/caddy-entrypoint.sh` to generate runtime Caddyfile
+# with HTTP/HTTPS auto mode based on cert files in `./certs`.
+#
+# This static file is kept only as a simple manual fallback.
 {
-  # Local dev only. TLS/ACME should be enabled in production.
   auto_https off
 }
 
-# API entrypoint for Bruno and browser
-http://api.localhost {
-  reverse_proxy host.docker.internal:3000
-}
-
-# Playground convenience
-http://localhost {
-  reverse_proxy host.docker.internal:3000
-}
-
-# Wildcard hostnames for future tunnel routing
-http://*.localhost {
+http://api.localhost, http://localhost, http://*.localhost {
   reverse_proxy host.docker.internal:3000
 }

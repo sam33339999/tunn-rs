@@ -1,5 +1,7 @@
+pub mod app;
 pub mod auth;
 pub mod keys;
+pub mod metrics;
 pub mod playground;
 pub mod proxy;
 pub mod rate_limits;

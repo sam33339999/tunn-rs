@@ -2,6 +2,7 @@ use axum::{
     Router, middleware,
     routing::{any, delete, get, post},
 };
+use tower::limit::GlobalConcurrencyLimitLayer;
 
 use crate::{
     state::AppState,
@@ -11,8 +12,14 @@ use crate::{
 pub fn create_router(state: AppState) -> Router {
     let public_routes = Router::new()
         .route("/health", get(|| async { "ok" }))
+        .route("/metrics", get(handlers::metrics::prometheus))
         .route("/", get(handlers::playground::root))
+        .route("/app", get(handlers::app::page))
+        .route("/app.css", get(handlers::app::css))
+        .route("/app.js", get(handlers::app::js))
         .route("/playground", get(handlers::playground::page))
+        .route("/playground.css", get(handlers::playground::css))
+        .route("/playground.js", get(handlers::playground::js))
         .route("/auth/register", post(handlers::auth::register))
         .route("/auth/login", post(handlers::auth::login));
 
@@ -40,6 +47,10 @@ pub fn create_router(state: AppState) -> Router {
             "/tunnels/:subdomain/stats",
             get(handlers::stats::tunnel_stats),
         )
+        .route(
+            "/tunnels/:subdomain/stats/history",
+            get(handlers::stats::tunnel_stats_history),
+        )
         .route("/stats/server", get(handlers::stats::server_stats))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -50,11 +61,22 @@ pub fn create_router(state: AppState) -> Router {
             app_middleware::auth::require_auth,
         ));
 
-    let router = Router::new()
+    let mut router = Router::new()
         .merge(public_routes)
         .merge(protected_routes)
         .fallback(any(handlers::proxy::proxy_tunnel_request))
         .with_state(state.clone());
+
+    if state.config.http_concurrency_limit > 0 {
+        router = router.layer(GlobalConcurrencyLimitLayer::new(
+            state.config.http_concurrency_limit as usize,
+        ));
+    }
+
+    let router = router.layer(middleware::from_fn_with_state(
+        state.clone(),
+        app_middleware::metrics::collect_http_metrics,
+    ));
 
     let router = app_middleware::security::maybe_apply_security_headers(
         router,

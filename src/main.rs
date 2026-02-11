@@ -1,5 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
+use std::{net::SocketAddr, str::FromStr};
+
+use socket2::{Domain, Protocol, Socket, Type};
 
 use tunn_rs::{
     AppResult,
@@ -7,6 +10,7 @@ use tunn_rs::{
     config::AppConfig,
     db::{create_pool, run_migrations},
     logging::init_tracing,
+    metrics::{AppMetrics, install_global},
     ratelimit::token_bucket::TunnelRateLimiter,
     ssh::server::run_ssh_server,
     state::AppState,
@@ -27,7 +31,7 @@ async fn run() -> AppResult<()> {
     let config = Arc::new(AppConfig::from_env()?);
     init_tracing();
 
-    let db_pool = create_pool(&config.database_url).await?;
+    let db_pool = create_pool(config.as_ref()).await?;
     run_migrations(&db_pool).await?;
 
     let state = AppState {
@@ -40,8 +44,10 @@ async fn run() -> AppResult<()> {
             config.ip_block_threshold,
             Duration::from_secs(config.ip_block_duration_secs),
         ),
+        metrics: Arc::new(AppMetrics::new()?),
         config: config.clone(),
     };
+    install_global(state.metrics.clone());
 
     let cleaner_registry = state.registry.clone();
     let cleaner_cache = state.cache.clone();
@@ -66,18 +72,17 @@ async fn run() -> AppResult<()> {
     });
 
     let app = create_router(state);
-    let bind_addr = format!("0.0.0.0:{}", config.web_port);
-    let listener = tokio::net::TcpListener::bind(&bind_addr)
-        .await
-        .map_err(|err| anyhow::anyhow!("failed to bind {bind_addr}: {err}"))?;
+    let listener = create_http_listener(config.as_ref())?;
 
     tracing::info!(
         web_port = config.web_port,
+        web_tcp_backlog = config.web_tcp_backlog,
         ssh_port = config.ssh_port,
         "tunn-rs bootstrap complete"
     );
 
     axum::serve(listener, app)
+        .tcp_nodelay(true)
         .with_graceful_shutdown(shutdown_signal())
         .await
         .map_err(|err| anyhow::anyhow!("http server failed: {err}"))?;
@@ -106,4 +111,34 @@ async fn shutdown_signal() {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
+}
+
+fn create_http_listener(config: &AppConfig) -> AppResult<tokio::net::TcpListener> {
+    let bind_addr = format!("0.0.0.0:{}", config.web_port);
+    let addr = SocketAddr::from_str(&bind_addr)
+        .map_err(|err| anyhow::anyhow!("invalid HTTP bind address {bind_addr}: {err}"))?;
+    let domain = if addr.is_ipv4() {
+        Domain::IPV4
+    } else {
+        Domain::IPV6
+    };
+    let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))
+        .map_err(|err| anyhow::anyhow!("failed to create HTTP socket: {err}"))?;
+
+    socket
+        .set_reuse_address(true)
+        .map_err(|err| anyhow::anyhow!("failed to set SO_REUSEADDR: {err}"))?;
+    socket
+        .bind(&addr.into())
+        .map_err(|err| anyhow::anyhow!("failed to bind {bind_addr}: {err}"))?;
+    socket
+        .listen(config.web_tcp_backlog)
+        .map_err(|err| anyhow::anyhow!("failed to listen on {bind_addr}: {err}"))?;
+    socket
+        .set_nonblocking(true)
+        .map_err(|err| anyhow::anyhow!("failed to set HTTP socket nonblocking: {err}"))?;
+
+    let std_listener: std::net::TcpListener = socket.into();
+    tokio::net::TcpListener::from_std(std_listener)
+        .map_err(|err| anyhow::anyhow!("failed to build tokio listener: {err}").into())
 }

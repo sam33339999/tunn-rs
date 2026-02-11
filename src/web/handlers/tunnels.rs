@@ -152,7 +152,7 @@ pub async fn create(
     let ssh_command = build_ssh_command(
         &tunnel.subdomain,
         &token,
-        &state.config.base_domain,
+        &state.config.ssh_connect_host,
         state.config.ssh_port,
     );
 
@@ -333,7 +333,7 @@ pub async fn rotate_token(
     let ssh_command = build_ssh_command(
         &updated.subdomain,
         &new_token,
-        &state.config.base_domain,
+        &state.config.ssh_connect_host,
         state.config.ssh_port,
     );
 
@@ -391,10 +391,15 @@ fn to_summary(tunnel: &Tunnel) -> TunnelSummaryResponse {
     }
 }
 
-fn build_ssh_command(subdomain: &str, token: &str, base_domain: &str, ssh_port: u16) -> String {
+fn build_ssh_command(
+    subdomain: &str,
+    token: &str,
+    ssh_connect_host: &str,
+    ssh_port: u16,
+) -> String {
     format!(
-        "ssh -i ~/.ssh/id_ed25519 -R 0:localhost:3000 {}:{}@tunnel.{} -p {}",
-        subdomain, token, base_domain, ssh_port
+        "ssh -i ~/.ssh/id_ed25519 -R 0:localhost:3000 {}:{}@{} -p {}",
+        subdomain, token, ssh_connect_host, ssh_port
     )
 }
 
@@ -404,9 +409,9 @@ mod tests {
 
     #[test]
     fn test_build_ssh_command_format() {
-        let cmd = build_ssh_command("demo", "abc123", "localhost", 2222);
+        let cmd = build_ssh_command("demo", "abc123", "127.0.0.1", 2222);
         assert!(cmd.contains("demo:abc123"));
-        assert!(cmd.contains("@tunnel.localhost"));
+        assert!(cmd.contains("@127.0.0.1"));
         assert!(cmd.ends_with("-p 2222"));
     }
 }

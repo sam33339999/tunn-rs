@@ -3,6 +3,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod logging;
+pub mod metrics;
 pub mod ratelimit;
 pub mod services;
 pub mod ssh;

@@ -10,11 +10,37 @@ Rust implementation of an SSH tunnel service API.
 cp .env.example .env
 ```
 
-2. Start infrastructure (PostgreSQL + Caddy):
+Or use:
+
+```bash
+make init-env
+```
+
+2. (Optional) Put wildcard TLS cert files under `certs/`:
+
+- `certs/tls.crt`
+- `certs/tls.key`
+
+You can override file names with `.env` (`TLS_CERT_FILE`, `TLS_KEY_FILE`).
+
+If both files exist, Caddy starts in HTTPS mode and redirects HTTP to HTTPS.  
+If either file is missing, Caddy starts in HTTP-only mode for local testing.
+
+3. Start infrastructure (PostgreSQL + Caddy):
 
 ```bash
 docker compose up -d
 ```
+
+Or use:
+
+```bash
+make up
+```
+
+Database URL note:
+- `DATABASE_URL` is used when running API on host (`cargo run`).
+- `DATABASE_URL_DOCKER` is used when running API in Docker (`make up-app` / profile `app`).
 
 Optional: run API in Docker too:
 
@@ -22,16 +48,57 @@ Optional: run API in Docker too:
 docker compose --profile app up -d
 ```
 
-3. Start API server:
+Or use:
+
+```bash
+make up-app
+```
+
+Optional: start observability stack (Prometheus + Grafana):
+
+```bash
+docker compose --profile monitoring up -d
+```
+
+Or use:
+
+```bash
+make up-monitoring
+```
+
+4. Start API server:
 
 ```bash
 cargo run
 ```
 
-4. Open API playground:
+5. Open API playground:
 
-- [http://localhost:3000/playground](http://localhost:3000/playground)
-- [http://api.localhost/playground](http://api.localhost/playground)
+- API direct: [http://localhost:3000/playground](http://localhost:3000/playground)
+- Through Caddy (HTTP mode): [http://api.localhost/playground](http://api.localhost/playground)
+- Through Caddy (HTTPS mode): [https://api.localhost/playground](https://api.localhost/playground)
+- Console UI: [http://localhost:3000/app](http://localhost:3000/app) (Phase 3 Console UI)
+
+Phase 3 Console highlights:
+- Login/Register
+- Tunnel list + create form + credential download
+- Tunnel detail settings update (`rate_limit_*`, `idle_timeout_secs`, `max_lifetime_secs`)
+- Tunnel stats mini-chart with auto refresh
+- Public key library (browser-local) and attach selected keys during tunnel creation
+
+### Hardening Knobs
+
+Important `.env` tuning keys for Phase 2:
+- `WEB_TCP_BACKLOG` (default `2048`)
+- `HTTP_CONCURRENCY_LIMIT` (default `0`, disabled; set >0 to enable global cap)
+- `DB_POOL_MAX_CONNECTIONS` / `DB_POOL_MIN_CONNECTIONS`
+- `DB_POOL_ACQUIRE_TIMEOUT_SECS`
+- `DB_POOL_IDLE_TIMEOUT_SECS` / `DB_POOL_MAX_LIFETIME_SECS`
+- `SSH_CONNECT_HOST` (default `127.0.0.1` in `.env.example`)
+
+Latest hardening report:
+- `reports/phase2-hardening-report-2026-02-11.md`
+- `reports/phase2-checkpoint.md`
 
 ## Bruno collection
 
@@ -40,6 +107,24 @@ cargo run
   - `bruno/tunn-rs/environments/local.bru` (direct `localhost:3000`)
   - `bruno/tunn-rs/environments/docker.bru` (via `api.localhost`)
 
+## TLS mode (Caddy)
+
+Caddy is started by `scripts/caddy-entrypoint.sh` and auto-detects cert files from `/certs`:
+
+- HTTPS mode:
+  - condition: both `${TLS_CERT_DIR}/${TLS_CERT_FILE}` and `${TLS_CERT_DIR}/${TLS_KEY_FILE}` exist
+  - behavior: serve `https://api.<BASE_DOMAIN>`, `https://<BASE_DOMAIN>`, `https://*.<BASE_DOMAIN>`
+  - behavior: redirect `http://...` to `https://...`
+- HTTP mode:
+  - condition: cert or key file missing
+  - behavior: serve `http://api.<BASE_DOMAIN>`, `http://<BASE_DOMAIN>`, `http://*.<BASE_DOMAIN>`
+
+For production, set:
+
+- `BASE_DOMAIN=yourdomain.com`
+- put your purchased wildcard cert/key into `certs/`
+- set `TLS_CERT_FILE` and `TLS_KEY_FILE` if file names differ from `tls.crt` / `tls.key`
+
 ## Runtime tunnel check
 
 1. Create a tunnel via API (`POST /tunnels`) and keep `subdomain` + `token`.
@@ -47,8 +132,10 @@ cargo run
 3. Start SSH reverse tunnel:
 
 ```bash
-ssh -i ~/.ssh/id_ed25519 -N -R 0:localhost:3000 <subdomain>:<token>@tunnel.localhost -p 2222
+ssh -i ~/.ssh/id_ed25519 -N -R 0:localhost:3000 <subdomain>:<token>@<SSH_CONNECT_HOST> -p 2222
 ```
+
+`<SSH_CONNECT_HOST>` comes from `SSH_CONNECT_HOST` config (independent from `BASE_DOMAIN`).
 
 4. Open `http://<subdomain>.localhost`:
 - First request shows the phishing interstitial page.
@@ -64,6 +151,7 @@ Bruno runtime verification requests:
   - `POST /auth/register`
   - `POST /auth/login`
   - `GET /health`
+  - `GET /metrics` (Prometheus format)
   - `GET /playground`
 
 - Protected endpoints (Bearer JWT):
@@ -76,10 +164,72 @@ Bruno runtime verification requests:
   - `POST /tunnels/:subdomain/keys`
   - `DELETE /tunnels/:subdomain/keys/:key_id`
   - `GET /tunnels/:subdomain/stats`
+  - `GET /tunnels/:subdomain/stats/history?from=YYYY-MM-DD&to=YYYY-MM-DD`
   - `GET /stats/server`
+
+`GET /stats/server` now includes LRU cache breakdown fields:
+- `tunnel_cache_entries`, `fingerprint_cache_entries`, `rate_override_cache_entries`
+- `cache_hits`, `cache_misses`
+- `tunnel_cache_hits`, `tunnel_cache_misses`
+- `fingerprint_cache_hits`, `fingerprint_cache_misses`
+- `rate_override_cache_hits`, `rate_override_cache_misses`
+- `tunnel_cache_hit_ratio`, `fingerprint_cache_hit_ratio`, `rate_override_cache_hit_ratio`
+
+`GET /metrics` exposes Prometheus metrics, including:
+- `db_query_duration_seconds{query,status}`
+- `ssh_auth_failures_total{reason}`
+- `cache_tunnel_entries`, `cache_fingerprint_entries`, `cache_rate_override_entries`
+- `cache_tunnel_hits`, `cache_tunnel_misses`
+- `cache_fingerprint_hits`, `cache_fingerprint_misses`
+- `cache_rate_override_hits`, `cache_rate_override_misses`
+- `cache_tunnel_hit_ratio`, `cache_fingerprint_hit_ratio`, `cache_rate_override_hit_ratio`
+
+Delete behavior note:
+- `DELETE /tunnels/:subdomain` is soft delete (`status=deleted`).
+- Deleted tunnel records are renamed to internal tombstone subdomains, so the original subdomain can be created again.
+- `connection_logs` and `traffic_stats` are retained by design and are not purged by this endpoint.
+
+Quick LRU observation:
+
+```bash
+curl -sS -H "Authorization: Bearer $JWT" http://localhost:3000/stats/server \
+  | jq '.server | {cache_entries, cache_hits, cache_misses, tunnel_cache_entries, tunnel_cache_hits, tunnel_cache_misses}'
+
+curl -sS http://localhost:3000/metrics \
+  | rg 'cache_(tunnel|fingerprint|rate_override)_(entries|hits|misses|hit_ratio)'
+```
+
+Monitoring URLs:
+- Prometheus: [http://localhost:9090](http://localhost:9090)
+- Grafana: [http://localhost:3001](http://localhost:3001) (`admin` / `admin`)
+
+## k6 load tests
+
+Scripts are in `k6/`:
+- `k6/api-smoke.js`
+- `k6/api-load.js`
+- `k6/proxy-load.js`
+
+Quick run examples:
+
+```bash
+k6 run k6/api-smoke.js
+LOAD_VUS=30 LOAD_DURATION=2m k6 run k6/api-load.js
+PROXY_HOST=<subdomain>.localhost EXPECT_PROXY_UP=true k6 run k6/proxy-load.js
+```
+
+For tunables and rate-limit notes, see `k6/README.md`.
 
 ## Stop infra
 
 ```bash
-docker compose down
+make down
 ```
+
+`make down` always runs:
+
+```bash
+docker compose --profile app --profile monitoring down --remove-orphans
+```
+
+This avoids the common issue where `tunn-rs-app` (profile service) is still running and blocks network removal (`Network tunn-rs_default Resource is still in use`).

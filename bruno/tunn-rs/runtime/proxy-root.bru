@@ -1,0 +1,15 @@
+meta {
+  name: Proxy Root
+  type: http
+  seq: 2
+}
+
+get {
+  url: http://{{tunnelSubdomain}}.localhost/
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: _tunn_ack_{{tunnelSubdomain}}=1
+}

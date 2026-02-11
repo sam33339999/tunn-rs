@@ -1,0 +1,15 @@
+meta {
+  name: Tunnel Stats
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/tunnels/{{tunnelSubdomain}}/stats
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{token}}
+}

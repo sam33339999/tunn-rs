@@ -1,0 +1,19 @@
+{
+  # Local dev only. TLS/ACME should be enabled in production.
+  auto_https off
+}
+
+# API entrypoint for Bruno and browser
+http://api.localhost {
+  reverse_proxy host.docker.internal:3000
+}
+
+# Playground convenience
+http://localhost {
+  reverse_proxy host.docker.internal:3000
+}
+
+# Wildcard hostnames for future tunnel routing
+http://*.localhost {
+  reverse_proxy host.docker.internal:3000
+}

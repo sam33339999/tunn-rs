@@ -1,0 +1,56 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tunn-rs-app
+    restart: unless-stopped
+    profiles: ["app"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://tunnel:tunnel_dev@postgres:5432/tunnel_service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+      - "2222:2222"
+
+  postgres:
+    image: postgres:16
+    container_name: tunn-rs-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: tunnel_service
+      POSTGRES_USER: tunnel
+      POSTGRES_PASSWORD: tunnel_dev
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tunnel -d tunnel_service"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  caddy:
+    image: caddy:2.8
+    container_name: tunn-rs-caddy
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

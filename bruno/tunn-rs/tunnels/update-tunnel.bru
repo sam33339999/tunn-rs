@@ -1,0 +1,23 @@
+meta {
+  name: Update Tunnel
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/tunnels/{{tunnelSubdomain}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Authorization: Bearer {{token}}
+}
+
+body:json {
+  {
+    "rate_limit_rps": 20,
+    "rate_limit_burst": 40
+  }
+}

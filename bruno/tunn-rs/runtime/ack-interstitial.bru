@@ -1,0 +1,11 @@
+meta {
+  name: Ack Interstitial
+  type: http
+  seq: 1
+}
+
+post {
+  url: http://{{tunnelSubdomain}}.localhost/_tunn/ack?next=%2F
+  body: none
+  auth: none
+}

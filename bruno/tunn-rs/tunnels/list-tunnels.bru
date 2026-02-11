@@ -1,0 +1,15 @@
+meta {
+  name: List Tunnels
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/tunnels
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{token}}
+}

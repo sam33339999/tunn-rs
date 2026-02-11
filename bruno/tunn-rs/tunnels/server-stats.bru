@@ -1,0 +1,15 @@
+meta {
+  name: Server Stats
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/stats/server
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{token}}
+}

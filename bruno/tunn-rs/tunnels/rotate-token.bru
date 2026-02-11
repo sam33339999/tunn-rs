@@ -1,0 +1,28 @@
+meta {
+  name: Rotate Tunnel Token
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/tunnels/{{tunnelSubdomain}}/rotate-token
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{token}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  const data = typeof body === "string" ? JSON.parse(body) : body;
+
+  if (data && data.new_token) {
+    bru.setEnvVar("tunnelSecretToken", data.new_token);
+  }
+
+  if (data && data.ssh_command) {
+    bru.setEnvVar("tunnelSshCommand", data.ssh_command);
+  }
+}

@@ -2,6 +2,94 @@
 
 Rust 實作的 SSH Tunnel 服務 API。
 
+## 目前完成進度
+
+- MVP 主要流程可用：註冊/登入、Tunnel CRUD、SSH 公鑰驗證、Token 驗證、反向代理。
+- Phase 2 hardening 部分完成：metrics/stats、LRU 快取可觀測、load test 基線。
+- Phase 3 Console 可用（`/app`）：可做 tunnel/key/設定/stats 操作。
+- 軟刪除後可重建同名 subdomain（刪除時會釋放原名稱）。
+
+## 系統架構圖
+
+```mermaid
+flowchart LR
+  client["瀏覽器 / API Client"]
+  sshcli["SSH Client"]
+  caddy["Caddy 反向代理 TLS"]
+  api["tunn-rs Web API 與 SSH Server"]
+  cache["LRU Cache Moka Tunnel Fingerprint Rate Override"]
+  pg["PostgreSQL"]
+  registry["記憶體 Tunnel Registry"]
+
+  client -->|HTTP/HTTPS| caddy
+  caddy -->|Reverse proxy| api
+  sshcli -->|SSH 反向隧道 port 2222| api
+  api <--> cache
+  api <--> pg
+  api <--> registry
+```
+
+## 資料流
+
+### 1. 建立 Tunnel
+
+```mermaid
+sequenceDiagram
+  participant U as "使用者 / Console UI"
+  participant A as "tunn-rs API"
+  participant DB as "PostgreSQL"
+  participant C as "LRU Cache"
+
+  U->>A: "POST /tunnels（JWT）"
+  A->>DB: "檢查配額與 subdomain 是否可用"
+  DB-->>A: "可建立"
+  A->>DB: "寫入 tunnel + token"
+  DB-->>A: "建立完成"
+  A->>C: "寫入 tunnel 快取"
+  A-->>U: "201 + credentials(token, ssh_command)"
+```
+
+### 2. SSH 驗證與 Tunnel 註冊
+
+```mermaid
+sequenceDiagram
+  participant S as "SSH Client"
+  participant A as "tunn-rs SSH Server"
+  participant C as "LRU Cache"
+  participant DB as "PostgreSQL"
+  participant R as "Tunnel Registry"
+
+  S->>A: "SSH 連線（username=subdomain:token + pubkey）"
+  A->>C: "查 tunnel/token 與 fingerprint"
+  alt "快取未命中"
+    A->>DB: "查 tunnel 與授權公鑰"
+    DB-->>A: "資料回傳"
+    A->>C: "回寫快取"
+  end
+  A->>R: "註冊活躍 reverse tunnel（port mapping）"
+  A-->>S: "驗證成功 + 可開始轉發"
+```
+
+### 3. 公網 HTTP 請求代理
+
+```mermaid
+sequenceDiagram
+  participant B as "瀏覽器"
+  participant Y as "Caddy"
+  participant A as "tunn-rs Web"
+  participant R as "Tunnel Registry"
+  participant S as "SSH tunnel 到本地服務"
+
+  B->>Y: "GET https://{subdomain}.{domain}"
+  Y->>A: "反向代理請求"
+  A->>R: "解析 subdomain -> 活躍 tunnel"
+  R-->>A: "runtime tunnel 資訊"
+  A->>S: "透過 SSH 轉發 HTTP/WebSocket"
+  S-->>A: "上游回應"
+  A-->>Y: "代理回應"
+  Y-->>B: "HTTP 回應"
+```
+
 ## 快速開始
 
 1. 建立環境檔：

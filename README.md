@@ -2,6 +2,94 @@
 
 Rust implementation of an SSH tunnel service API.
 
+## Current status
+
+- MVP core flow is available: auth, tunnel CRUD, SSH key auth, token auth, reverse proxy.
+- Phase 2 hardening is partially complete: metrics/stats, cache observability, load-test baseline.
+- Phase 3 console is available at `/app` with tunnel/key/settings/stats operations.
+- Soft-delete now releases the original subdomain name for re-creation.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  client["Browser / API Client"]
+  sshcli["SSH Client"]
+  caddy["Caddy Reverse Proxy TLS"]
+  api["tunn-rs Web API and SSH Server"]
+  cache["LRU Cache Moka Tunnel Fingerprint Rate Override"]
+  pg["PostgreSQL"]
+  registry["In-memory Tunnel Registry"]
+
+  client -->|HTTP/HTTPS| caddy
+  caddy -->|Reverse proxy| api
+  sshcli -->|SSH reverse tunnel port 2222| api
+  api <--> cache
+  api <--> pg
+  api <--> registry
+```
+
+## Data flow
+
+### 1. Create tunnel
+
+```mermaid
+sequenceDiagram
+  participant U as "User / Console UI"
+  participant A as "tunn-rs API"
+  participant DB as "PostgreSQL"
+  participant C as "LRU Cache"
+
+  U->>A: "POST /tunnels (JWT)"
+  A->>DB: "validate owner quota + subdomain availability"
+  DB-->>A: "ok"
+  A->>DB: "insert tunnel + token"
+  DB-->>A: "created tunnel"
+  A->>C: "cache tunnel metadata"
+  A-->>U: "201 + credentials(token, ssh_command)"
+```
+
+### 2. SSH authentication and tunnel registration
+
+```mermaid
+sequenceDiagram
+  participant S as "SSH Client"
+  participant A as "tunn-rs SSH Server"
+  participant C as "LRU Cache"
+  participant DB as "PostgreSQL"
+  participant R as "Tunnel Registry"
+
+  S->>A: "SSH connect username=subdomain:token + pubkey"
+  A->>C: "lookup tunnel/token + fingerprint"
+  alt "cache miss"
+    A->>DB: "load tunnel + authorized key"
+    DB-->>A: "records"
+    A->>C: "write cache"
+  end
+  A->>R: "register active reverse tunnel(port mapping)"
+  A-->>S: "auth accepted + reverse forward ready"
+```
+
+### 3. Public HTTP request proxy
+
+```mermaid
+sequenceDiagram
+  participant B as "Browser"
+  participant Y as "Caddy"
+  participant A as "tunn-rs Web"
+  participant R as "Tunnel Registry"
+  participant S as "SSH tunnel to local app"
+
+  B->>Y: "GET https://{subdomain}.{domain}"
+  Y->>A: "reverse proxy request"
+  A->>R: "resolve subdomain -> active runtime"
+  R-->>A: "runtime tunnel info"
+  A->>S: "forward HTTP/WebSocket over SSH"
+  S-->>A: "upstream response"
+  A-->>Y: "proxied response"
+  Y-->>B: "HTTP response"
+```
+
 ## Local setup
 
 1. Copy environment file:
